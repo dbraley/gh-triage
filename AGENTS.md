@@ -9,8 +9,9 @@
 - Real dumps live only in `testdata/local/` (gitignored), as does `config.toml`.
   Never commit, paste into a commit message, or quote from either.
 - A fixture may be committed only after `gh triage --scrub`, and only after
-  reading the scrubbed file for leftover org, repo, login, branch, team or
-  check names.
+  reading the scrubbed file for leftover org, repo, login, branch, team, team
+  member or check names. The scrubber keeps only team members who reviewed that
+  PR; every login under `teamMembers` must still be a placeholder.
 - If the query gains a field that carries private text, extend
   `internal/fetch/scrub.go` and `scrub_test.go` in the same change.
 - Use placeholders (`org-1/repo-1`, `user-3`) in tests, docs and examples.
@@ -66,6 +67,12 @@ Rules that are easy to break:
   team list was complete (`canPrune`). A state
   file that cannot be read or written is a warning for the report, an error
   for `snooze`/`unsnooze`.
+- Team membership enters classification only as `Options.TeamMembers` (the
+  fixture's `teamMembers`, "org/slug" to logins); `classify` stays pure. A team
+  absent from the map has unknown membership and must fail visible: its request
+  stays in TEAM REVIEW, never covered. Member logins are private, so the
+  scrubber must cover them, and a team member never keeps a real-looking bot
+  name.
 - Dependencies: `go-gh/v2` and one TOML library. Otherwise stdlib.
 
 ## Changing classification

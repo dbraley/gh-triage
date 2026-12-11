@@ -52,9 +52,20 @@ PRs by others: REVIEW REQUESTED (of you directly), RE-REVIEW (you reviewed,
 the author pushed), REPLY OWED (someone answered in a thread you commented
 on), TEAM REVIEW (requested of your team only).
 
+A team request drops out of TEAM REVIEW (it is counted under "need nothing from
+you"; `--explain` names who) once a teammate, not you, the author or a bot, has
+submitted a review of the current commit after the team was requested: an
+approval, a change request, or a review with only comments. A plain
+conversation comment does not count, but a single review comment from a
+teammate does, even if the PR still needs a real review. A later push or
+re-request brings it back. With several of your teams requested, every one
+must be covered. A direct request is never hidden this way. The same applies
+when `team_requests_are_mine = true`.
+
 Bot PRs (Dependabot, Renovate, ...) get the same rules in a collapsed
 Automated section. A bot PR that isn't waiting on your review is treated as
-yours, so an approved one shows as READY TO ENQUEUE. Bots are never on the
+yours, so an approved one shows as READY TO ENQUEUE; this includes a team
+request a teammate has covered. Bots are never on the
 poke list; a human sitting on a bot PR is.
 
 The poke list is everyone holding a PR longer than
@@ -108,8 +119,10 @@ never commit it. `--from DIR` ignores it unless `--state` is given.
 1. Capture it: `gh triage --explain <PR url> --dump testdata/local`. The trail
    shows which rule fired; the dump is private and gitignored.
 2. Scrub it: `gh triage --scrub testdata/local/<file>.json > testdata/<case>.json`.
-   This replaces logins, orgs, repos, teams, titles, check names and commit
-   ids with placeholders. Read the result before committing.
+   This replaces logins, orgs, repos, teams, team member lists, titles, check
+   names and commit ids with placeholders. Read the result before committing,
+   including every login under `teamMembers`. Dumps in `testdata/local` now
+   contain team rosters; keep them private.
 3. Add a row to the table in `internal/classify/classify_test.go` with the
    bucket it should be in, run `go test ./...`, and fix `classify.go` until
    it passes.
@@ -124,6 +137,10 @@ never commit it. `--from DIR` ignores it unless `--state` is given.
   GitHub says BLOCKED on an otherwise ready PR, the reason line says so.
 - Whether a merge queue removal was an ejection is inferred: it was not you,
   and you have not pushed since. The removal reason is shown.
+- Seeing whether a teammate reviewed a team request costs one extra query per
+  requested team per run (paginated by 100) and needs the `read:org` scope. If
+  it fails a warning is printed and the request stays visible.
+- The team request time comes from the 60 most recent timeline events.
 - Snooze checks only the 30 most recent conversation comments and the 30 most
   recent reviews on a PR.
 - The snooze state file has no lock: two simultaneous runs are

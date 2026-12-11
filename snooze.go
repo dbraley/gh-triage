@@ -217,7 +217,7 @@ func snoozeTarget(kind targetKind, target string, cfg Config, stderr io.Writer) 
 		if err != nil {
 			return pr, res, now, err
 		}
-		return f.Node, classify.Classify(f.Node, cfg.classifyOptions(f.Viewer, f.ViewerTeams, f.FetchedAt)), f.FetchedAt, nil
+		return f.Node, classify.Classify(f.Node, cfg.fixtureOptions(f)), f.FetchedAt, nil
 	}
 	if canon, ok := snooze.Canonical(target); ok {
 		target = canon // GitHub resolves the bare PR URL, not /files or ?query
@@ -235,7 +235,9 @@ func snoozeTarget(kind targetKind, target string, cfg Config, stderr io.Writer) 
 		return pr, res, now, err
 	}
 	now = time.Now()
-	return f.PR, classify.Classify(f.PR, cfg.classifyOptions(me, teams, now)), now, nil
+	opts := cfg.classifyOptions(me, teams, now)
+	opts = withTeamMembers(opts, client.TeamMembers, stderr, f.PR)
+	return f.PR, classify.Classify(f.PR, opts), now, nil
 }
 
 // wakeNote words an Evaluate reason for a report line.
