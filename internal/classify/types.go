@@ -52,6 +52,10 @@ type Options struct {
 	Me    string    // viewer login
 	Teams []string  // "org/slug" the viewer belongs to
 	Now   time.Time // weekends are judged in Now's location
+	// TeamMembers maps "org/slug" to that team's member logins. A team
+	// missing from the map has unknown membership. Keys and logins compare
+	// case-insensitively.
+	TeamMembers map[string][]string
 
 	TeamRequestsAreMine bool          // team-only request counts as REVIEW REQUESTED
 	PokeAfter           time.Duration // business time; 24h = 1 business day

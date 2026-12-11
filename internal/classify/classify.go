@@ -2,6 +2,7 @@ package classify
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -83,6 +84,7 @@ type classifier struct {
 	conflict      bool
 	changesOnHead []string // reviewers whose CHANGES_REQUESTED is on the head commit
 	holders       []Holder // set only when review is the one thing missing
+	covered       string   // why a team-only request needs nothing from me; "" if it does
 }
 
 func (c *classifier) note(format string, a ...any) {
@@ -448,18 +450,27 @@ func (c *classifier) reviewer() bool {
 		return t
 	}
 
-	// 1. REVIEW REQUESTED of me directly.
+	// 1. REVIEW REQUESTED of me directly. A direct request is never hidden
+	// by a teammate's review.
 	if direct {
 		c.r.SortTime = requested(c.o.Me)
 		c.set(ReviewRequested, "your review was requested %s ago", FormatIdle(c.idle(c.r.SortTime)))
 		return true
 	}
-	if len(teams) > 0 && c.o.TeamRequestsAreMine {
+	// A team request a teammate already reviewed needs nothing from me.
+	if len(teams) > 0 {
+		c.covered = c.teamsCovered(teams, requested)
+	}
+	switch {
+	case len(teams) > 0 && c.o.TeamRequestsAreMine && c.covered == "":
 		c.r.SortTime = requested(teams...)
 		c.set(ReviewRequested, "review requested %s ago via your team %s", FormatIdle(c.idle(c.r.SortTime)), strings.Join(teams, ", "))
 		return true
+	case len(teams) > 0 && c.o.TeamRequestsAreMine:
+		c.note("1 REVIEW REQUESTED: no (team request covered: %s)", c.covered)
+	default:
+		c.note("1 REVIEW REQUESTED: no (not requested directly)")
 	}
-	c.note("1 REVIEW REQUESTED: no (not requested directly)")
 
 	// 2. RE-REVIEW: my last review was on an older commit and no longer settles it.
 	var mine *fetch.Review
@@ -511,7 +522,16 @@ func (c *classifier) reviewer() bool {
 	}
 	c.note("3 REPLY OWED: no")
 
-	// 4. TEAM-ONLY.
+	// 4. TEAM-ONLY, unless a teammate already reviewed it.
+	if c.covered != "" {
+		c.note("4 TEAM REVIEW: no (%s)", c.covered)
+		if c.r.Bot {
+			// Deliberate: a bot PR that isn't waiting on my review is
+			// treated as mine, so it continues with the author rules.
+			c.note("team request: covered, so this bot PR is handled as yours")
+		}
+		return false
+	}
 	if len(teams) > 0 {
 		c.r.SortTime = requested(teams...)
 		c.set(TeamOnly, "requested of your team %s, not you directly (%s ago)", strings.Join(teams, ", "), FormatIdle(c.idle(c.r.SortTime)))
@@ -521,7 +541,73 @@ func (c *classifier) reviewer() bool {
 	return false
 }
 
+// teamsCovered returns who covered the team request, or "" if any requested
+// team of mine is not covered. All teams must be covered.
+func (c *classifier) teamsCovered(teams []string, requested func(...string) time.Time) string {
+	var parts []string
+	for _, team := range teams {
+		part := c.teamCovered(team, requested(team))
+		if part == "" {
+			return ""
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// teamCovered reports whether a member of team submitted a review after the
+// team was requested, of the current commit. It returns a description such as
+// "org-1/team-1 request covered by user-4 (approved, 2d ago)", or "".
+func (c *classifier) teamCovered(team string, requestedAt time.Time) string {
+	// Keys differing only by case are merged in sorted order, so map order
+	// never decides the outcome.
+	var keys []string
+	for k := range c.o.TeamMembers {
+		if fetch.EqualFold(k, team) {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		c.note("team request: members of %s unknown (lookup failed, or the fixture has no teamMembers), so the request stands", team)
+		return ""
+	}
+	sort.Strings(keys)
+	var members []string
+	for _, k := range keys {
+		members = append(members, c.o.TeamMembers[k]...)
+	}
+	seen := false
+	for _, rv := range c.pr.LatestReviews.Nodes {
+		who := rv.Author.Login
+		if !slices.ContainsFunc(members, func(m string) bool { return fetch.EqualFold(m, who) }) {
+			continue
+		}
+		seen = true
+		switch {
+		case c.isMe(who) || fetch.EqualFold(who, c.pr.Author.Login) || c.isBot(rv.Author):
+			c.note("team request: review by %s (%s) does not count: you, the author or a bot", who, team)
+		case rv.State != "APPROVED" && rv.State != "CHANGES_REQUESTED" && rv.State != "COMMENTED":
+			c.note("team request: review by %s (%s) does not count: it is %s", who, team, strings.ToLower(rv.State))
+		case !rv.SubmittedAt.After(requestedAt):
+			c.note("team request: review by %s (%s) does not count: submitted before the team was requested", who, team)
+		case !c.reviewedHead(rv):
+			c.note("team request: review by %s (%s) does not count: it reviewed an earlier commit", who, team)
+		default:
+			state := strings.ToLower(strings.ReplaceAll(rv.State, "_", " "))
+			return fmt.Sprintf("%s request covered by %s (%s, %s ago)", team, who, state, ago(c.o.Now.Sub(rv.SubmittedAt)))
+		}
+	}
+	if !seen {
+		c.note("team request: no review by a member of %s", team)
+	}
+	return ""
+}
+
 func (c *classifier) nothing() {
+	if c.covered != "" {
+		c.set(Nothing, "%s", c.covered)
+		return
+	}
 	for _, rv := range c.pr.LatestReviews.Nodes {
 		if c.isMe(rv.Author.Login) {
 			c.set(Nothing, "you already reviewed (%s); waiting on the author or other reviewers", strings.ToLower(rv.State))

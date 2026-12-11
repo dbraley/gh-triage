@@ -12,6 +12,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/dbraley/gh-triage/internal/classify"
+	"github.com/dbraley/gh-triage/internal/fetch"
 )
 
 // Config is config.toml. Everything is optional; see config.example.toml.
@@ -110,4 +111,12 @@ func (c Config) classifyOptions(me string, teams []string, now time.Time) classi
 		Bots:                      c.Bots.Patterns,
 		AllChecksWhenNoneRequired: c.Checks.AllWhenNoneRequired,
 	}
+}
+
+// fixtureOptions are the options a fixture was captured with, including the
+// member lists of the viewer's teams requested on its PR.
+func (c Config) fixtureOptions(f fetch.Fixture) classify.Options {
+	o := c.classifyOptions(f.Viewer, f.ViewerTeams, f.FetchedAt)
+	o.TeamMembers = f.TeamMembers
+	return o
 }

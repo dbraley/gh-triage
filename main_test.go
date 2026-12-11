@@ -69,7 +69,7 @@ func TestRunFromFixtures(t *testing.T) {
 	}
 
 	term := out("--from", "testdata")
-	for _, want := range []string{"ACT NOW (6)", "READY TO ENQUEUE (3)", "WAITING ON STACK (1)", "IN MERGE QUEUE (1)", "REVIEW REQUESTED (1)", "POKE (3)", "POKE LIST (4)", "AUTOMATED (2)", "--show-bots"} {
+	for _, want := range []string{"ACT NOW (6)", "READY TO ENQUEUE (3)", "WAITING ON STACK (1)", "IN MERGE QUEUE (1)", "REVIEW REQUESTED (1)", "POKE (3)", "POKE LIST (4)", "AUTOMATED (2)", "--show-bots", "TEAM REVIEW (1)", "2 other open PR(s) you are involved in need nothing from you."} {
 		if !strings.Contains(term, want) {
 			t.Errorf("terminal output missing %q:\n%s", want, term)
 		}
@@ -86,6 +86,19 @@ func TestRunFromFixtures(t *testing.T) {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown output missing %q:\n%s", want, md)
 		}
+	}
+
+	// A team request a teammate reviewed is covered, offline and from the
+	// fixture's own teamMembers.
+	if covered := out("--explain", "testdata/review_team_covered.json"); !strings.Contains(covered, "NOTHING TO DO: org-1/team-1 request covered by user-4") {
+		t.Errorf("explain of the covered team request:\n%s", covered)
+	}
+	if md := out("--from", "testdata", "--markdown"); strings.Contains(md, "#190") {
+		t.Errorf("a covered team request is listed in the markdown:\n%s", md)
+	}
+	coveredSnooze := mustRun(t, "--state", statePath(t), "snooze", "testdata/review_team_covered.json")
+	if !strings.Contains(coveredSnooze, "it is NOTHING TO DO") {
+		t.Errorf("snooze of the covered team request:\n%s", coveredSnooze)
 	}
 
 	trail := out("--explain", "testdata/authored_optional_check_pending.json")
@@ -445,7 +458,7 @@ func TestDefaultStatePathIsUsed(t *testing.T) {
 	}
 	f, _ := fetch.LoadFixture(failFixture)
 	cfg := defaultConfig()
-	res := classify.Classify(f.Node, cfg.classifyOptions(f.Viewer, f.ViewerTeams, f.FetchedAt))
+	res := classify.Classify(f.Node, cfg.fixtureOptions(f))
 	items := []render.Item{{PR: f.Node, Res: res}}
 	applyState("", items, []itemCtx{{me: f.Viewer, now: f.FetchedAt}}, nil, true, io.Discard)
 	if items[0].SnoozedUntil.IsZero() {
@@ -814,7 +827,7 @@ func TestApplyStatePrune(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := defaultConfig()
-	res := classify.Classify(f.Node, cfg.classifyOptions(f.Viewer, f.ViewerTeams, f.FetchedAt))
+	res := classify.Classify(f.Node, cfg.fixtureOptions(f))
 	items := []render.Item{{PR: f.Node, Res: res}}
 	ctxs := []itemCtx{{me: f.Viewer, now: f.FetchedAt}}
 	const gone = "https://github.com/org-1/repo-1/pull/998"
@@ -854,7 +867,7 @@ func stateFixture(t *testing.T, path string) (fetch.Fixture, classify.Result) {
 		t.Fatal(err)
 	}
 	cfg := defaultConfig()
-	return f, classify.Classify(f.Node, cfg.classifyOptions(f.Viewer, f.ViewerTeams, f.FetchedAt))
+	return f, classify.Classify(f.Node, cfg.fixtureOptions(f))
 }
 
 // The viewer's own comments and a configured bot's never wake a snooze, so
