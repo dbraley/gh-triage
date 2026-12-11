@@ -2,6 +2,8 @@ package fetch
 
 import (
 	"fmt"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -18,6 +20,12 @@ var publicBots = []string{"dependabot", "renovate", "github-actions", "github-me
 func Scrub(f Fixture) Fixture {
 	s := &scrubber{maps: map[string]map[string]string{}, viewer: f.Viewer}
 	pr := f.Node
+	reviewed := map[string]bool{} // lowercased original logins of review authors
+	for _, reviews := range [][]Review{pr.LatestReviews.Nodes, pr.Reviews.Nodes} {
+		for _, rv := range reviews {
+			reviewed[strings.ToLower(rv.Author.Login)] = true
+		}
+	}
 
 	org := s.org(pr.Repository.Owner.Login)
 	repo := org + "/" + s.name("repo", pr.Repository.NameWithOwner)
@@ -82,6 +90,40 @@ func Scrub(f Fixture) Fixture {
 		o, slug, _ := strings.Cut(t, "/")
 		out.ViewerTeams = append(out.ViewerTeams, s.team(o, slug))
 	}
+	// A roster is data about people who did nothing here, so keep only the
+	// members who reviewed this PR, under the viewer's teams. The key stays
+	// (an empty list still means "membership known"). Keys are scrubbed with
+	// the shared maps, so they still match the scrubbed viewer team and
+	// request, and a member is the same placeholder as their review. Case-only
+	// duplicate keys merge; sorted keys keep the output deterministic.
+	teams := make([]string, 0, len(f.TeamMembers))
+	for team := range f.TeamMembers {
+		teams = append(teams, team)
+	}
+	sort.Strings(teams)
+	for _, team := range teams {
+		if !slices.ContainsFunc(f.ViewerTeams, func(t string) bool { return EqualFold(t, team) }) {
+			continue
+		}
+		o, slug, _ := strings.Cut(team, "/")
+		if out.TeamMembers == nil {
+			out.TeamMembers = map[string][]string{}
+		}
+		key := s.team(o, slug)
+		logins := out.TeamMembers[key]
+		if logins == nil {
+			logins = []string{}
+		}
+		for _, l := range f.TeamMembers[team] {
+			if !reviewed[strings.ToLower(l)] {
+				continue
+			}
+			if p := s.member(l); !slices.Contains(logins, p) {
+				logins = append(logins, p)
+			}
+		}
+		out.TeamMembers[key] = logins
+	}
 	return out
 }
 
@@ -117,15 +159,28 @@ func (s *scrubber) login(typename, login string) string {
 	if EqualFold(login, s.viewer) {
 		return "me"
 	}
-	for _, b := range publicBots {
-		if strings.HasPrefix(strings.ToLower(login), b) {
-			return login
-		}
+	if isPublicBot(login) {
+		return login
 	}
 	if typename == "Bot" {
 		return s.name("bot", login)
 	}
 	return s.name("user", login)
+}
+
+// member is a team member's placeholder: the viewer, or user-N. The public bot
+// exemption never applies here, so no member keeps a real name.
+func (s *scrubber) member(login string) string {
+	if EqualFold(login, s.viewer) {
+		return "me"
+	}
+	return s.name("user", login)
+}
+
+// isPublicBot is exact: the login, lowercased and without a trailing "[bot]",
+// is one of publicBots. A person called "renovate-rita" is not.
+func isPublicBot(login string) bool {
+	return slices.Contains(publicBots, strings.TrimSuffix(strings.ToLower(login), "[bot]"))
 }
 
 func (s *scrubber) actor(a *Actor) { a.Login = s.login(a.Typename, a.Login) }

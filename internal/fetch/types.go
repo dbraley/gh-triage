@@ -15,7 +15,11 @@ type Fixture struct {
 	FetchedAt   time.Time `json:"fetchedAt"`
 	Viewer      string    `json:"viewer"`
 	ViewerTeams []string  `json:"viewerTeams"` // "org/slug"
-	Node        PR        `json:"node"`
+	// TeamMembers lists the member logins of the viewer's teams that are
+	// requested on this PR, keyed by "org/slug". A team missing from the map
+	// has unknown membership (old fixture, or the lookup failed).
+	TeamMembers map[string][]string `json:"teamMembers,omitempty"`
+	Node        PR                  `json:"node"`
 }
 
 // LoadFixture reads a fixture file. No network.

@@ -16,6 +16,19 @@ query($login: String!, $after: String) {
   }
 }`
 
+// Member logins of one team, nothing else: no names, emails or profiles.
+const teamMembersQuery = `
+query($org: String!, $slug: String!, $after: String) {
+  organization(login: $org) {
+    team(slug: $slug) {
+      members(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { login }
+      }
+    }
+  }
+}`
+
 // Lightweight search: only enough to dedupe and apply excludes.
 const searchQuery = `
 query($q: String!, $after: String) {

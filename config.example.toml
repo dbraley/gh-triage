@@ -5,7 +5,8 @@
 # login = "octocat"
 
 # Teams whose review requests count as "team" requests, as "org/slug".
-# Default: every team you belong to (needs the read:org scope).
+# Default: every team you belong to (needs the read:org scope, which is also
+# needed to see whether a teammate already reviewed a team request).
 # teams = ["org-1/team-1"]
 
 # Scope is every open PR you are involved in, minus these. "*" is a wildcard.
@@ -15,6 +16,7 @@ exclude_orgs = []    # e.g. ["old-employer"]
 
 # true: a request to one of your teams lands in REVIEW REQUESTED.
 # false: it lands in the lower-priority TEAM REVIEW bucket.
+# Either way it is dropped once a teammate has reviewed it (see README).
 team_requests_are_mine = false
 
 [idle]

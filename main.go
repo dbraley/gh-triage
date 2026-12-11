@@ -85,7 +85,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	var ctxs []itemCtx
 	classifyFixture := func(f fetch.Fixture) render.Item {
 		ctxs = append(ctxs, itemCtx{me: f.Viewer, now: f.FetchedAt})
-		return render.Item{PR: f.Node, Res: classify.Classify(f.Node, cfg.classifyOptions(f.Viewer, f.ViewerTeams, f.FetchedAt))}
+		return render.Item{PR: f.Node, Res: classify.Classify(f.Node, cfg.fixtureOptions(f))}
 	}
 	live := *from == ""
 	// Fixture runs must never read the user's real state file.
@@ -130,12 +130,11 @@ func run(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		copts := cfg.classifyOptions(me, teams, ropts.Now)
-		pokeOpts = copts
 		save := func(f fetch.Fetched) error {
 			if *dump == "" {
 				return nil
 			}
-			_, err := fetch.Dump(*dump, me, teams, ropts.Now, f)
+			_, err := fetch.Dump(*dump, me, teams, copts.TeamMembers, ropts.Now, f)
 			return err
 		}
 
@@ -148,6 +147,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 			if err != nil {
 				return err
 			}
+			copts = withTeamMembers(copts, client.TeamMembers, stderr, f.PR)
 			if err := save(f); err != nil {
 				return err
 			}
@@ -172,6 +172,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 		for _, e := range errs {
 			fmt.Fprintln(stderr, "warning: skipped", e)
 		}
+		// Classification waits until every requested team's members are
+		// known: each team is looked up once, not once per PR.
+		prList := make([]fetch.PR, len(fetched))
+		for i, f := range fetched {
+			prList[i] = f.PR
+		}
+		copts = withTeamMembers(copts, client.TeamMembers, stderr, prList...)
+		pokeOpts = copts
 		for _, f := range fetched {
 			if err := save(f); err != nil {
 				return err
